@@ -52,5 +52,14 @@ export function formatDateTime(date: Date) {
 }
 
 export function formatHours(hours: number) {
-	return `${hours.toLocaleString("de-DE", { maximumFractionDigits: 1 })} h`;
+	const totalMinutes = Math.round(hours * 60);
+	if (totalMinutes % 30 === 0) {
+		return `${hours.toLocaleString("de-DE", { maximumFractionDigits: 1 })} h`;
+	}
+	const wholeHours = Math.floor(totalMinutes / 60);
+	const remainingMinutes = totalMinutes % 60;
+	if (wholeHours === 0) {
+		return `${remainingMinutes} Min.`;
+	}
+	return `${wholeHours} h ${remainingMinutes} Min.`;
 }

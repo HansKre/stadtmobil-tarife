@@ -18,8 +18,11 @@ const DAY_HOURS = 24;
 const WEEK_HOURS = 168;
 
 export function calculateTariffs(input: TripInput): CalculationResult {
-	const normalizedStart = roundUpToHalfHour(input.start);
-	const normalizedEnd = roundUpToHalfHour(input.end);
+	const isShorty = input.vehicleClass === "S";
+	const normalizedStart = isShorty
+		? input.start
+		: roundUpToHalfHour(input.start);
+	const normalizedEnd = isShorty ? input.end : roundUpToHalfHour(input.end);
 	const normalized: NormalizedTripInput = {
 		...input,
 		normalizedStart,
@@ -54,6 +57,7 @@ function validateInput(
 	normalized: NormalizedTripInput,
 ): ValidationMessage[] {
 	const messages: ValidationMessage[] = [];
+	const isShorty = input.vehicleClass === "S";
 
 	if (input.end <= input.start) {
 		messages.push({
@@ -69,30 +73,21 @@ function validateInput(
 		});
 	}
 
-	if (normalized.durationHours > 0 && normalized.durationHours < 1) {
+	if (
+		!isShorty &&
+		normalized.durationHours > 0 &&
+		normalized.durationHours < 1
+	) {
 		messages.push({
 			severity: "error",
 			message: "Die Mindestbuchungszeit beträgt 1 Stunde.",
 		});
 	}
 
-	if (normalized.vehicleClass === "S") {
-		if (normalized.durationHours > 24) {
-			messages.push({
-				severity: "error",
-				message: "Maximale Nutzungsdauer 24 Stunden.",
-			});
-		} else {
-			messages.push({
-				severity: "warning",
-				message: "Maximale Nutzungsdauer 24 Stunden.",
-			});
-		}
-	}
-
 	if (
-		input.start.getTime() !== normalized.normalizedStart.getTime() ||
-		input.end.getTime() !== normalized.normalizedEnd.getTime()
+		!isShorty &&
+		(input.start.getTime() !== normalized.normalizedStart.getTime() ||
+			input.end.getTime() !== normalized.normalizedEnd.getTime())
 	) {
 		messages.push({
 			severity: "info",
@@ -103,8 +98,9 @@ function validateInput(
 
 	messages.push({
 		severity: "info",
-		message:
-			"Zeitkosten werden pro angefangene halbe Stunde berechnet; die günstigste Kombination aus Stunden-, 24h- und ggf. Wochentarif wird angesetzt.",
+		message: isShorty
+			? "Bei shortys gilt der 10-Minuten-Preis pro angefangene 10 Minuten; es erfolgt Bestabrechnung aus 10-Minuten-, Stunden-, 24h- und Wochentarif."
+			: "Zeitkosten werden pro angefangene halbe Stunde berechnet; die günstigste Kombination aus Stunden-, 24h- und Wochentarif wird angesetzt.",
 	});
 
 	return messages;
@@ -187,35 +183,93 @@ function calculateTimeCost(
 	rates: TimeRates,
 ): TimeCostBreakdown {
 	const duration = durationHours(start, end);
-	const roundedDuration = Math.ceil(duration / HALF_HOUR) * HALF_HOUR;
-	const hourlyCost = calculateHourlySegments(start, roundedDuration, rates);
+	const durationMinutes = duration * 60;
 	const candidates: Array<{
 		kind: TimePriceKind;
 		label: string;
 		cost: number;
-	}> = [
-		{
+	}> = [];
+	let hourlySegments: TimeCostBreakdown["segments"];
+
+	if (rates.tenMinutes !== undefined) {
+		const tenMinBlocks = Math.ceil(durationMinutes / 10 - 1e-9);
+		const fullHours = Math.ceil(durationMinutes / 60 - 1e-9);
+		const hourlyCost = calculateHourlySegments(start, fullHours, rates, 10);
+		hourlySegments = hourlyCost.segments;
+
+		candidates.push({
+			kind: "tenMinutes",
+			label: `${tenMinBlocks} × 10 Min.`,
+			cost: roundMoney(tenMinBlocks * rates.tenMinutes),
+		});
+		candidates.push({
 			kind: "hourly",
 			label: "Stundenpreis nach Uhrzeit",
 			cost: hourlyCost.total,
-		},
-	];
-
-	if (rates.daily !== undefined) {
-		candidates.push({
-			kind: "daily",
-			label: `${Math.ceil(roundedDuration / DAY_HOURS)} × 24h-Preis`,
-			cost: Math.ceil(roundedDuration / DAY_HOURS) * rates.daily,
 		});
-		candidates.push(findBestPackageCombination(start, roundedDuration, rates));
-	}
 
-	if (rates.weekly !== undefined) {
+		if (rates.daily !== undefined) {
+			const dayCount = Math.ceil(duration / DAY_HOURS - 1e-9);
+			candidates.push({
+				kind: "daily",
+				label: `${dayCount} × 24h-Preis`,
+				cost: roundMoney(dayCount * rates.daily),
+			});
+		}
+
+		if (rates.weekly !== undefined) {
+			const weekCount = Math.ceil(duration / WEEK_HOURS - 1e-9);
+			candidates.push({
+				kind: "weekly",
+				label: `${weekCount} × Wochentarif`,
+				cost: roundMoney(weekCount * rates.weekly),
+			});
+		}
+
+		if (rates.daily !== undefined) {
+			candidates.push(
+				findBestShortyPackageCombination(start, durationMinutes, rates),
+			);
+		}
+	} else {
+		const roundedDuration = Math.ceil(duration / HALF_HOUR - 1e-9) * HALF_HOUR;
+		const hourlyCost = calculateHourlySegments(
+			start,
+			roundedDuration,
+			rates,
+			30,
+		);
+		hourlySegments = hourlyCost.segments;
+
 		candidates.push({
-			kind: "weekly",
-			label: `${Math.ceil(roundedDuration / WEEK_HOURS)} × Wochentarif`,
-			cost: Math.ceil(roundedDuration / WEEK_HOURS) * rates.weekly,
+			kind: "hourly",
+			label: "Stundenpreis nach Uhrzeit",
+			cost: hourlyCost.total,
 		});
+
+		if (rates.daily !== undefined) {
+			const dayCount = Math.ceil(roundedDuration / DAY_HOURS - 1e-9);
+			candidates.push({
+				kind: "daily",
+				label: `${dayCount} × 24h-Preis`,
+				cost: roundMoney(dayCount * rates.daily),
+			});
+		}
+
+		if (rates.weekly !== undefined) {
+			const weekCount = Math.ceil(roundedDuration / WEEK_HOURS - 1e-9);
+			candidates.push({
+				kind: "weekly",
+				label: `${weekCount} × Wochentarif`,
+				cost: roundMoney(weekCount * rates.weekly),
+			});
+		}
+
+		if (rates.daily !== undefined) {
+			candidates.push(
+				findBestPackageCombination(start, roundedDuration, rates),
+			);
+		}
 	}
 
 	const selected = [...candidates].sort(
@@ -225,7 +279,7 @@ function calculateTimeCost(
 
 	return {
 		selectedKind: selected.kind,
-		segments: hourlyCost.segments,
+		segments: hourlySegments,
 		selectedLabel: selected.label,
 		candidateCosts: candidates.map((candidate) => ({
 			...candidate,
@@ -238,16 +292,18 @@ function calculateTimeCost(
 
 function calculateHourlySegments(
 	start: Date,
-	duration: number,
+	durationHoursValue: number,
 	rates: TimeRates,
+	stepMinutes = 30,
 ) {
 	const totals = new Map<
 		string,
-		{ label: string; hours: number; rate: number }
+		{ label: string; minutes: number; rate: number }
 	>();
+	const totalSteps = Math.round((durationHoursValue * 60) / stepMinutes);
 
-	for (let offset = 0; offset < duration; offset += HALF_HOUR) {
-		const slotStart = new Date(start.getTime() + offset * 60 * 60 * 1000);
+	for (let step = 0; step < totalSteps; step += 1) {
+		const slotStart = new Date(start.getTime() + step * stepMinutes * 60_000);
 		const tier = findHourlyTier(slotStart, rates);
 		if (!tier) {
 			continue;
@@ -256,17 +312,22 @@ function calculateHourlySegments(
 		const key = `${tier.label}-${tier.rate}`;
 		const current = totals.get(key) ?? {
 			label: tier.label,
-			hours: 0,
+			minutes: 0,
 			rate: tier.rate,
 		};
-		current.hours += HALF_HOUR;
+		current.minutes += stepMinutes;
 		totals.set(key, current);
 	}
 
-	const segments = [...totals.values()].map((segment) => ({
-		...segment,
-		cost: roundMoney(segment.hours * segment.rate),
-	}));
+	const segments = [...totals.values()].map((segment) => {
+		const hours = segment.minutes / 60;
+		return {
+			label: segment.label,
+			hours,
+			rate: segment.rate,
+			cost: roundMoney(hours * segment.rate),
+		};
+	});
 
 	return {
 		segments,
@@ -292,11 +353,11 @@ function findBestPackageCombination(
 		label: "Kombination aus Woche/24h/Stunden",
 		cost: Number.POSITIVE_INFINITY,
 	};
-	const maxWeeks = Math.ceil(duration / WEEK_HOURS);
+	const maxWeeks = Math.ceil(duration / WEEK_HOURS - 1e-9);
 
 	for (let weeks = 0; weeks <= maxWeeks; weeks += 1) {
 		const hoursAfterWeeks = Math.max(0, duration - weeks * WEEK_HOURS);
-		const maxDays = Math.ceil(hoursAfterWeeks / DAY_HOURS);
+		const maxDays = Math.ceil(hoursAfterWeeks / DAY_HOURS - 1e-9);
 		for (let days = 0; days <= maxDays; days += 1) {
 			const remainingHours = Math.max(0, hoursAfterWeeks - days * DAY_HOURS);
 			const remainderStart = new Date(
@@ -307,11 +368,13 @@ function findBestPackageCombination(
 				remainderStart,
 				remainingHours,
 				rates,
+				30,
 			).total;
-			const cost =
+			const cost = roundMoney(
 				weeks * (rates.weekly ?? Number.POSITIVE_INFINITY) +
-				days * (rates.daily ?? Number.POSITIVE_INFINITY) +
-				hourlyRemainder;
+					days * (rates.daily ?? Number.POSITIVE_INFINITY) +
+					hourlyRemainder,
+			);
 
 			if (cost < best.cost) {
 				const parts = [
@@ -322,6 +385,83 @@ function findBestPackageCombination(
 						: null,
 				].filter(Boolean);
 				best = { ...best, label: parts.join(" + ") || "0 h", cost };
+			}
+		}
+	}
+
+	return best;
+}
+
+function findBestShortyPackageCombination(
+	start: Date,
+	durationMinutes: number,
+	rates: TimeRates,
+) {
+	let best = {
+		kind: "combined" as TimePriceKind,
+		label: "Kombination aus Woche/24h/Stunden/10 Min.",
+		cost: Number.POSITIVE_INFINITY,
+	};
+	const weekMinutes = WEEK_HOURS * 60;
+	const dayMinutes = DAY_HOURS * 60;
+	const tenMinuteRate = rates.tenMinutes ?? Number.POSITIVE_INFINITY;
+	const maxWeeks = Math.ceil(durationMinutes / weekMinutes - 1e-9);
+
+	for (let weeks = 0; weeks <= maxWeeks; weeks += 1) {
+		const remAfterWeeks = Math.max(0, durationMinutes - weeks * weekMinutes);
+		const maxDays = Math.ceil(remAfterWeeks / dayMinutes - 1e-9);
+		for (let days = 0; days <= maxDays; days += 1) {
+			const remAfterDays = Math.max(0, remAfterWeeks - days * dayMinutes);
+			const remStart = new Date(
+				start.getTime() + (weeks * weekMinutes + days * dayMinutes) * 60_000,
+			);
+			const baseCost =
+				weeks * (rates.weekly ?? Number.POSITIVE_INFINITY) +
+				days * (rates.daily ?? Number.POSITIVE_INFINITY);
+
+			const remainderOptions: Array<{
+				cost: number;
+				parts: Array<string | null>;
+			}> = [];
+
+			if (remAfterDays <= 1e-9) {
+				remainderOptions.push({ cost: 0, parts: [] });
+			} else {
+				const wholeHours = Math.floor(remAfterDays / 60 + 1e-9);
+				const remTenMinBlocks = Math.ceil(
+					Math.max(0, remAfterDays - wholeHours * 60) / 10 - 1e-9,
+				);
+				const wholeHoursCost =
+					wholeHours > 0
+						? calculateHourlySegments(remStart, wholeHours, rates, 10).total
+						: 0;
+				remainderOptions.push({
+					cost: roundMoney(wholeHoursCost + remTenMinBlocks * tenMinuteRate),
+					parts: [
+						wholeHours > 0 ? `${wholeHours} h nach Stundenpreis` : null,
+						remTenMinBlocks > 0 ? `${remTenMinBlocks} × 10 Min.` : null,
+					],
+				});
+
+				const ceilHours = Math.ceil(remAfterDays / 60 - 1e-9);
+				if (ceilHours > wholeHours) {
+					remainderOptions.push({
+						cost: calculateHourlySegments(remStart, ceilHours, rates, 10).total,
+						parts: [`${ceilHours} h nach Stundenpreis`],
+					});
+				}
+			}
+
+			for (const option of remainderOptions) {
+				const cost = roundMoney(baseCost + option.cost);
+				if (cost < best.cost) {
+					const parts = [
+						weeks > 0 ? `${weeks} × Woche` : null,
+						days > 0 ? `${days} × 24h` : null,
+						...option.parts,
+					].filter(Boolean);
+					best = { ...best, label: parts.join(" + ") || "0 h", cost };
+				}
 			}
 		}
 	}
@@ -341,8 +481,9 @@ function calculateKilometerCost(
 
 	for (const [index, tier] of usableTiers.entries()) {
 		const nextTier = usableTiers[index + 1];
-		const upperBound =
-			tier.upToKm ?? nextTier?.fromKm ?? Number.POSITIVE_INFINITY;
+		const upperBound = nextTier
+			? (tier.upToKm ?? nextTier.fromKm)
+			: Number.POSITIVE_INFINITY;
 		const kilometers = Math.max(
 			0,
 			Math.min(distanceKm, upperBound) - tier.fromKm,
