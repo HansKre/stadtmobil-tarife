@@ -202,9 +202,6 @@ function Home() {
 	>();
 	const calculation = useMemo(() => calculateTariffs(input), [input]);
 	const currentDuration = Math.max(0, durationHours(input.start, input.end));
-	const shortyMessage = calculation.messages.find(
-		(m) => m.message === "Maximale Nutzungsdauer 24 Stunden.",
-	);
 
 	useEffect(() => {
 		window.sessionStorage.setItem(
@@ -262,8 +259,8 @@ function Home() {
 							<a className="underline" href={TARIFF_SOURCE.url}>
 								{TARIFF_SOURCE.label}
 							</a>
-							, gültig seit {TARIFF_SOURCE.validSince}. Grundkosten werden
-							separat angezeigt und nicht anteilig auf Fahrtkosten umgelegt.
+							, gültig ab {TARIFF_SOURCE.validSince}. Grundkosten werden separat
+							angezeigt und nicht anteilig auf Fahrtkosten umgelegt.
 						</p>
 					</div>
 				</div>
@@ -278,8 +275,9 @@ function Home() {
 									Fahrt eingeben
 								</CardTitle>
 								<CardDescription>
-									Buchungszeiten werden bei Bedarf automatisch auf die nächste
-									halbe Stunde aufgerundet.
+									{input.vehicleClass === "S"
+										? "Bei shortys wird ab Öffnung im 10-Minuten-Takt (Bestabrechnung) abgerechnet."
+										: "Buchungszeiten werden bei Bedarf automatisch auf die nächste halbe Stunde aufgerundet."}
 								</CardDescription>
 							</CardHeader>
 
@@ -311,23 +309,6 @@ function Home() {
 									</Select>
 								</div>
 
-								{shortyMessage && (
-									<Alert
-										className={
-											shortyMessage.severity === "error"
-												? "border-red-200 bg-red-50 text-red-800"
-												: "border-amber-200 bg-amber-50 text-amber-900"
-										}
-										variant={
-											shortyMessage.severity === "error"
-												? "destructive"
-												: "default"
-										}
-									>
-										<AlertDescription>{shortyMessage.message}</AlertDescription>
-									</Alert>
-								)}
-
 								<div className="field-group grid min-w-0 gap-3 rounded-lg border p-3">
 									<p className="font-medium text-sm">Buchungsbeginn</p>
 									<div className="grid grid-cols-2 smallscreen-portrait:grid-cols-1 gap-3">
@@ -353,7 +334,7 @@ function Home() {
 												className="picker-input"
 												id="start-time"
 												type="time"
-												step="1800"
+												step={input.vehicleClass === "S" ? 60 : 1800}
 												value={toTimeInputValue(input.start)}
 												onChange={(event) =>
 													updateDateTime(
@@ -392,7 +373,7 @@ function Home() {
 												className="picker-input"
 												id="end-time"
 												type="time"
-												step="1800"
+												step={input.vehicleClass === "S" ? 60 : 1800}
 												value={toTimeInputValue(input.end)}
 												onChange={(event) =>
 													updateDateTime(
@@ -510,31 +491,23 @@ function Home() {
 
 							<CardContent>
 								<div className="grid gap-2">
-									{calculation.messages
-										.filter(
-											(message) =>
-												message.message !==
-												"Maximale Nutzungsdauer 24 Stunden.",
-										)
-										.map((message) => (
-											<Alert
-												className={
-													message.severity === "error"
-														? "border-red-200 bg-red-50 text-red-800"
-														: message.severity === "warning"
-															? "border-amber-200 bg-amber-50 text-amber-900"
-															: "border-blue-200 bg-blue-50 text-blue-900"
-												}
-												key={message.message}
-												variant={
-													message.severity === "error"
-														? "destructive"
-														: "default"
-												}
-											>
-												<AlertDescription>{message.message}</AlertDescription>
-											</Alert>
-										))}
+									{calculation.messages.map((message) => (
+										<Alert
+											className={
+												message.severity === "error"
+													? "border-red-200 bg-red-50 text-red-800"
+													: message.severity === "warning"
+														? "border-amber-200 bg-amber-50 text-amber-900"
+														: "border-blue-200 bg-blue-50 text-blue-900"
+											}
+											key={message.message}
+											variant={
+												message.severity === "error" ? "destructive" : "default"
+											}
+										>
+											<AlertDescription>{message.message}</AlertDescription>
+										</Alert>
+									))}
 								</div>
 
 								{calculation.results.length > 0 && (
