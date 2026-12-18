@@ -90,12 +90,17 @@ describe("calculateTariffs", () => {
 			expect.objectContaining({
 				label: "7-24 Uhr",
 				hours: 1,
-				rate: 1.9,
-				cost: 1.9,
+				rate: 2.2,
+				cost: 2.2,
 			}),
-			expect.objectContaining({ label: "0-7 Uhr", hours: 7, rate: 0, cost: 0 }),
+			expect.objectContaining({
+				label: "0-7 Uhr",
+				hours: 7,
+				rate: 0.4,
+				cost: 2.8,
+			}),
 		]);
-		expect(classic?.timeCost.total).toBe(1.9);
+		expect(classic?.timeCost.total).toBe(5);
 	});
 
 	it("uses the 24h price when hourly pricing is more expensive", () => {
@@ -110,7 +115,7 @@ describe("calculateTariffs", () => {
 		);
 
 		expect(classic?.timeCost.selectedKind).toBe("daily");
-		expect(classic?.timeCost.total).toBe(22);
+		expect(classic?.timeCost.total).toBe(26);
 	});
 
 	it("caps multi-day bookings at the cheaper 24h price", () => {
@@ -127,7 +132,7 @@ describe("calculateTariffs", () => {
 
 		expect(classic?.timeCost.selectedKind).toBe("daily");
 		expect(classic?.timeCost.selectedLabel).toBe("2 × 24h-Preis");
-		expect(classic?.timeCost.total).toBe(52);
+		expect(classic?.timeCost.total).toBe(60);
 	});
 
 	it("applies kilometer tiers", () => {
@@ -141,59 +146,205 @@ describe("calculateTariffs", () => {
 		);
 
 		expect(classic?.kilometerCost.segments).toEqual([
-			expect.objectContaining({ kilometers: 100, rate: 0.32 }),
-			expect.objectContaining({ kilometers: 50, rate: 0.29 }),
+			expect.objectContaining({ kilometers: 100, rate: 0.35 }),
+			expect.objectContaining({ kilometers: 50, rate: 0.33 }),
 		]);
 	});
 
-	it("calculates shorty class with booking fee and shorty-zone note", () => {
+	it("applies long-distance tier from 301 km in Stuttgart and continues tier 2 in cross-use", () => {
+		const stuttgartResult = calculateTariffs({
+			...baseInput,
+			vehicleClass: "B",
+			distanceKm: 400,
+			usageContext: "stuttgart",
+		});
+		const classicStuttgart = stuttgartResult.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+
+		expect(classicStuttgart?.kilometerCost.segments).toEqual([
+			expect.objectContaining({ kilometers: 100, rate: 0.35, cost: 35 }),
+			expect.objectContaining({ kilometers: 200, rate: 0.33, cost: 66 }),
+			expect.objectContaining({ kilometers: 100, rate: 0.3, cost: 30 }),
+		]);
+		expect(classicStuttgart?.kilometerCost.total).toBe(131);
+
+		const crossUseResult = calculateTariffs({
+			...baseInput,
+			vehicleClass: "B",
+			distanceKm: 400,
+			usageContext: "crossUse",
+		});
+		const basicCrossUse = crossUseResult.results.find(
+			(entry) => entry.tariff.id === "basic",
+		);
+
+		expect(basicCrossUse?.kilometerCost.segments).toEqual([
+			expect.objectContaining({ kilometers: 100, rate: 0.39, cost: 39 }),
+			expect.objectContaining({ kilometers: 300, rate: 0.37, cost: 111 }),
+		]);
+		expect(basicCrossUse?.kilometerCost.total).toBe(150);
+	});
+
+	it("uses the weekly tariff in Easy when cheaper than daily prices", () => {
+		const result = calculateTariffs({
+			...baseInput,
+			vehicleClass: "A",
+			start: new Date(2026, 5, 15, 9, 0),
+			end: new Date(2026, 5, 21, 9, 0), // 6 days = 144 h
+			distanceKm: 0,
+		});
+		const easy = result.results.find((entry) => entry.tariff.id === "easy");
+
+		expect(easy?.timeCost.selectedKind).toBe("weekly");
+		expect(easy?.timeCost.total).toBe(235);
+	});
+
+	it("calculates shorty class under 1 hour with 10-minute pricing and no booking fee", () => {
 		const result = calculateTariffs({
 			...baseInput,
 			vehicleClass: "S",
+			start: new Date(2026, 5, 15, 9, 0),
+			end: new Date(2026, 5, 15, 9, 20),
 			distanceKm: 10,
 		});
+		const classic = result.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
 		const shorty = result.results.find((entry) => entry.tariff.id === "shorty");
+		const basic = result.results.find((entry) => entry.tariff.id === "basic");
+		const easy = result.results.find((entry) => entry.tariff.id === "easy");
 
 		expect(result.results.map((entry) => entry.tariff.id)).toContain("shorty");
-		expect(shorty?.timeCost.bookingFee).toBe(1);
+		expect(classic?.timeCost.selectedKind).toBe("tenMinutes");
+		expect(classic?.timeCost.total).toBe(0.9);
+		expect(classic?.timeCost.bookingFee).toBe(0);
+		expect(shorty?.timeCost.selectedKind).toBe("tenMinutes");
+		expect(shorty?.timeCost.total).toBe(1);
+		expect(shorty?.timeCost.bookingFee).toBe(0);
+		expect(basic?.timeCost.total).toBe(1);
+		expect(easy?.timeCost.total).toBe(1);
 		expect(shorty?.notes).toContain(
-			"Maximale Nutzungsdauer 24 Stunden. Fahrzeuge müssen in der shorty-Zone zurückgestellt werden.",
+			"Fahrzeuge müssen in der shorty-Zone (Bediengebiet) zurückgestellt werden.",
+		);
+		expect(shorty?.notes).toContain(
+			"Wechsel von Tarif Shorty in einen anderen stadtmobil-Tarif 30,00 €.",
 		);
 	});
 
-	it("shows warning for shorty class when duration is up to 24 hours", () => {
+	it("caps shorty 50-minute daytime trips at the cheaper 1-hour rate", () => {
 		const result = calculateTariffs({
 			...baseInput,
 			vehicleClass: "S",
 			start: new Date(2026, 5, 15, 9, 0),
-			end: new Date(2026, 5, 16, 9, 0), // exactly 24 hours
+			end: new Date(2026, 5, 15, 9, 50),
+			distanceKm: 0,
 		});
+		const classic = result.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+		const shorty = result.results.find((entry) => entry.tariff.id === "shorty");
+		const basic = result.results.find((entry) => entry.tariff.id === "basic");
+		const easy = result.results.find((entry) => entry.tariff.id === "easy");
 
-		expect(
-			result.messages.find(
-				(message) =>
-					message.message === "Maximale Nutzungsdauer 24 Stunden." &&
-					message.severity === "warning",
-			),
-		).toBeDefined();
-		expect(result.results.length).toBeGreaterThan(0);
+		expect(classic?.timeCost.selectedKind).toBe("hourly");
+		expect(classic?.timeCost.total).toBe(2.2);
+		expect(shorty?.timeCost.selectedKind).toBe("hourly");
+		expect(shorty?.timeCost.total).toBe(2.4);
+		expect(basic?.timeCost.total).toBe(2.4);
+		expect(easy?.timeCost.total).toBe(2.4);
 	});
 
-	it("shows error and invalidates calculation for shorty class when duration is over 24 hours", () => {
+	it("uses the cheaper night hourly rate for shorty 20-minute trips between 0 and 7", () => {
+		const result = calculateTariffs({
+			...baseInput,
+			vehicleClass: "S",
+			start: new Date(2026, 5, 15, 1, 0),
+			end: new Date(2026, 5, 15, 1, 20),
+			distanceKm: 0,
+		});
+		const classic = result.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+		const shorty = result.results.find((entry) => entry.tariff.id === "shorty");
+
+		expect(classic?.timeCost.selectedKind).toBe("hourly");
+		expect(classic?.timeCost.total).toBe(0.4);
+		expect(shorty?.timeCost.selectedKind).toBe("hourly");
+		expect(shorty?.timeCost.total).toBe(0.7);
+	});
+
+	it("combines hourly and 10-minute blocks for shorty best-case billing", () => {
 		const result = calculateTariffs({
 			...baseInput,
 			vehicleClass: "S",
 			start: new Date(2026, 5, 15, 9, 0),
-			end: new Date(2026, 5, 16, 9, 30), // 24.5 hours
+			end: new Date(2026, 5, 15, 10, 20),
+			distanceKm: 0,
+		});
+		const classic = result.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+
+		expect(classic?.timeCost.selectedKind).toBe("combined");
+		expect(classic?.timeCost.selectedLabel).toBe(
+			"1 h nach Stundenpreis + 2 × 10 Min.",
+		);
+		expect(classic?.timeCost.total).toBe(3.1);
+	});
+
+	it("allows shorty bookings longer than 24 hours with daily and weekly rates", () => {
+		const thirtyHours = calculateTariffs({
+			...baseInput,
+			vehicleClass: "S",
+			start: new Date(2026, 5, 15, 9, 0),
+			end: new Date(2026, 5, 16, 15, 0),
+			distanceKm: 0,
 		});
 
 		expect(
-			result.messages.find(
+			thirtyHours.messages.some(
 				(message) =>
-					message.message === "Maximale Nutzungsdauer 24 Stunden." &&
-					message.severity === "error",
+					message.severity === "error" || message.severity === "warning",
 			),
-		).toBeDefined();
-		expect(result.results).toHaveLength(0);
+		).toBe(false);
+		expect(thirtyHours.results.length).toBeGreaterThan(0);
+
+		const sevenDays = calculateTariffs({
+			...baseInput,
+			vehicleClass: "S",
+			start: new Date(2026, 5, 15, 9, 0),
+			end: new Date(2026, 5, 22, 9, 0),
+			distanceKm: 0,
+		});
+		const classicWeek = sevenDays.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+		const shortyWeek = sevenDays.results.find(
+			(entry) => entry.tariff.id === "shorty",
+		);
+
+		expect(classicWeek?.timeCost.selectedKind).toBe("weekly");
+		expect(classicWeek?.timeCost.total).toBe(155);
+		expect(shortyWeek?.timeCost.selectedKind).toBe("weekly");
+		expect(shortyWeek?.timeCost.total).toBe(170);
+	});
+
+	it("applies kilometer tiers for shorty class", () => {
+		const result = calculateTariffs({
+			...baseInput,
+			vehicleClass: "S",
+			distanceKm: 350,
+		});
+		const classic = result.results.find(
+			(entry) => entry.tariff.id === "classic",
+		);
+
+		expect(classic?.kilometerCost.segments).toEqual([
+			expect.objectContaining({ kilometers: 100, rate: 0.33, cost: 33 }),
+			expect.objectContaining({ kilometers: 200, rate: 0.31, cost: 62 }),
+			expect.objectContaining({ kilometers: 50, rate: 0.28, cost: 14 }),
+		]);
+		expect(classic?.kilometerCost.total).toBe(109);
 	});
 });
