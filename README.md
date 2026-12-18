@@ -8,12 +8,12 @@ React-SPA zur Berechnung und zum tabellarischen Vergleich der Nutzungskosten fü
 
 ## Funktionen
 
-- Berechnet Classic, Basic und Easy gleichzeitig.
+- Berechnet Classic, Basic und Easy (sowie Shorty bei Klasse S) gleichzeitig.
 - Markiert den günstigsten Tarif.
 - Vergleicht Zeitkosten, Kilometerkosten, variable Gesamtkosten und separat ausgewiesene Monatsgrundkosten.
-- Unterstützt die Fahrzeugtarifklassen A, B, C, D und F laut „Unsere Fahrzeugklassen“.
-- Rundet nicht-halbstündige Buchungszeiten automatisch auf die nächste halbe Stunde auf.
-- Zeigt transparente Detailaufschlüsselungen für Nutzungsdauer-Staffeln, 24h-/Wochentarif-Kandidaten und Kilometerstaffeln.
+- Unterstützt die Fahrzeugtarifklassen S shorty (Freefloating, 10-Minuten-Taktung/Bestabrechnung) sowie A, B, C, D und F laut „Unsere Fahrzeugtarifklassen“.
+- Rundet nicht-halbstündige Buchungszeiten bei stationsbasierten Fahrzeugen automatisch auf die nächste halbe Stunde auf.
+- Zeigt transparente Detailaufschlüsselungen für Nutzungsdauer-Staffeln, 24h-/Wochentarif-Kandidaten und Kilometerstaffeln (inkl. Langstrecken-Tarif ab 301. km).
 - Läuft ohne Backend-Abhängigkeit mit lokal versionierten Tarifdaten.
 
 ## Tarifdaten
@@ -22,7 +22,7 @@ Die Tarifdaten sind in `src/lib/tariffs/data.ts` gepflegt. Quelle ist die offizi
 
 <https://stuttgart.stadtmobil.de/privatkunden/preise-tarife/>
 
-Verwendeter Stand laut Seite: gültig seit 18.05.2026.
+Verwendeter Stand laut Tarifordnung: gültig ab 01.01.2027.
 
 Hinweise:
 
