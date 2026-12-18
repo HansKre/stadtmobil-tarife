@@ -1,28 +1,36 @@
-import type { TariffDefinition, VehicleClassInfo } from "./types";
+import type {
+	TariffDefinition,
+	TieredKilometerRate,
+	VehicleClassInfo,
+} from "./types";
 
 export const TARIFF_SOURCE = {
 	label: "stadtmobil Stuttgart Preise & Tarife für Privatkunden",
 	url: "https://stuttgart.stadtmobil.de/privatkunden/preise-tarife/",
-	validSince: "18.05.2026",
+	validSince: "01.01.2027",
 };
 
 export const VEHICLE_CLASSES: VehicleClassInfo[] = [
-	{ code: "S", label: "S: shorty", description: "shorty" },
+	{
+		code: "S",
+		label: "S: shorty (Freefloating)",
+		description: "shorty (Freefloating)",
+	},
 	{ code: "A", label: "A: Mini", description: "Mini" },
 	{
 		code: "B",
-		label: "B: Kleinwagen / Kastenwagen / Elektroauto",
-		description: "Klein-, Kastenwagen, E-Auto",
+		label: "B: Kleinwagen / Kastenwagen",
+		description: "Kleinwagen, Kastenwagen",
 	},
 	{
 		code: "C",
-		label: "C: Kombi / Hochdachkombi",
-		description: "Kombi, Hochdach",
+		label: "C: Kombi",
+		description: "Kombi",
 	},
 	{
 		code: "D",
-		label: "D: Limousine",
-		description: "Limousine",
+		label: "D: Exklusiv",
+		description: "Exklusiv",
 	},
 	{
 		code: "F",
@@ -39,11 +47,15 @@ export const TARIFFS: TariffDefinition[] = [
 			"Für spontane kurze Fahrten mit shorty-Fahrzeugen in Stuttgart.",
 		baseCosts: { admissionFee: 0, monthly: { individual: 0 } },
 		notes: [
-			"Reservierung 15 Minuten möglich. Bei Nichtantritt kostenpflichtig (Buchungsgebühr).",
-			"Maximale Nutzungsdauer 24 Stunden. Fahrzeuge müssen in der shorty-Zone zurückgestellt werden.",
+			"Reservierung 15 Minuten möglich.",
+			"Fahrzeuge müssen in der shorty-Zone (Bediengebiet) zurückgestellt werden.",
+			"Wechsel von Tarif Shorty in einen anderen stadtmobil-Tarif 30,00 €.",
 			"Keine Quernutzungsmöglichkeit.",
 		],
-		rates: shortyOnlyRates(shortyTime(5, 1), 0.7),
+		rates: shortyOnlyRates(
+			shortyTime(0.5, 0.7, 2.4, 31, 170),
+			kilometerTiers(0.37, 0.35, 0.32),
+		),
 	},
 	{
 		id: "classic",
@@ -54,35 +66,39 @@ export const TARIFFS: TariffDefinition[] = [
 			admissionFee: 60,
 			monthly: { individual: 9.5, household: 15 },
 			notes: [
-				"Ein Haushalt kann aus bis zu drei Personen bestehen. Inklusive zwei Zugangskarten (10,- € pro weitere Karte).",
+				"Ein Haushalt kann aus bis zu drei Personen bestehen. Inklusive zwei Zugangskarten (10,00 € pro weitere Karte).",
 			],
 		},
 		crossUseBillingTariffId: "basic",
 		notes: [
 			"Gilt für Fahrten mit Fahrzeugen der stadtmobil carsharing AG, Stuttgart.",
 			"Fahrten im Quernutzungspool werden mit den Fahrtkosten des Tarif Basic abgerechnet.",
+			"Der Langstrecken-Tarif (ab 301 km) gilt nur für Fahrzeuge der stadtmobil carsharing AG, Stuttgart.",
 		],
 		rates: {
-			S: { time: shortyTime(2.4, 1), kilometers: flatKilometers(0.32) },
+			S: {
+				time: shortyTime(0.45, 0.4, 2.2, 26, 155),
+				kilometers: kilometerTiers(0.33, 0.31, 0.28),
+			},
 			A: {
-				time: durationTieredTime(0, 1.9, 22, 130),
-				kilometers: kilometerTiers(0.29, 0.27, 0.27),
+				time: durationTieredTime(0.4, 2.2, 26, 155),
+				kilometers: kilometerTiers(0.33, 0.31, 0.28),
 			},
 			B: {
-				time: durationTieredTime(0, 2.4, 26, 155),
-				kilometers: kilometerTiers(0.32, 0.29, 0.26),
+				time: durationTieredTime(0.6, 2.8, 30, 180),
+				kilometers: kilometerTiers(0.35, 0.33, 0.3),
 			},
 			C: {
-				time: durationTieredTime(0, 3, 33, 170),
-				kilometers: kilometerTiers(0.36, 0.31, 0.27),
+				time: durationTieredTime(1.2, 3.4, 37, 195),
+				kilometers: kilometerTiers(0.38, 0.36, 0.33),
 			},
 			D: {
-				time: durationTieredTime(1.5, 3.4, 36, 210),
-				kilometers: kilometerTiers(0.39, 0.35, 0.35),
+				time: durationTieredTime(1.7, 4.2, 43, 255),
+				kilometers: kilometerTiers(0.42, 0.4, 0.37),
 			},
 			F: {
-				time: durationTieredTime(2.5, 4.4, 45, 255),
-				kilometers: kilometerTiers(0.43, 0.37, 0.37),
+				time: durationTieredTime(2.8, 5.1, 52, 295),
+				kilometers: kilometerTiers(0.45, 0.43, 0.4),
 			},
 		},
 	},
@@ -93,29 +109,32 @@ export const TARIFFS: TariffDefinition[] = [
 			"Ideal für Kund:innen, die nur ein- bis zweimal pro Monat ein stadtmobil-Fahrzeug benötigen.",
 		baseCosts: { admissionFee: 60, monthly: { individual: 4 } },
 		notes: [
-			"Der Langstrecken-Tarif gilt nur für Fahrzeuge von stadtmobil carsharing AG, Stuttgart.",
+			"Der Langstrecken-Tarif (ab 301 km) gilt nur für Fahrzeuge der stadtmobil carsharing AG, Stuttgart (nicht bei Quernutzung).",
 		],
 		rates: {
-			S: { time: shortyTime(2.9, 1), kilometers: flatKilometers(0.37) },
+			S: {
+				time: shortyTime(0.5, 0.7, 2.4, 31, 170),
+				kilometers: kilometerTiers(0.37, 0.35, 0.32),
+			},
 			A: {
-				time: durationTieredTime(0.5, 2.1, 27, 145),
-				kilometers: kilometerTiers(0.32, 0.28, 0.28),
+				time: durationTieredTime(0.7, 2.4, 31, 170),
+				kilometers: kilometerTiers(0.37, 0.35, 0.32),
 			},
 			B: {
-				time: durationTieredTime(0.5, 2.9, 31, 160),
-				kilometers: kilometerTiers(0.37, 0.31, 0.26),
+				time: durationTieredTime(1.1, 3.3, 35, 195),
+				kilometers: kilometerTiers(0.39, 0.37, 0.34),
 			},
 			C: {
-				time: durationTieredTime(0.5, 3.5, 38, 180),
-				kilometers: kilometerTiers(0.41, 0.33, 0.27),
+				time: durationTieredTime(1.6, 4.0, 43, 210),
+				kilometers: kilometerTiers(0.42, 0.4, 0.37),
 			},
 			D: {
-				time: durationTieredTime(1.5, 3.9, 40, 215),
-				kilometers: kilometerTiers(0.44, 0.35, 0.35),
+				time: durationTieredTime(2.1, 4.8, 49, 270),
+				kilometers: kilometerTiers(0.46, 0.44, 0.41),
 			},
 			F: {
-				time: durationTieredTime(2.5, 4.9, 50, 265),
-				kilometers: kilometerTiers(0.48, 0.37, 0.37),
+				time: durationTieredTime(3.2, 5.6, 58, 310),
+				kilometers: kilometerTiers(0.49, 0.47, 0.44),
 			},
 		},
 	},
@@ -126,18 +145,30 @@ export const TARIFFS: TariffDefinition[] = [
 		baseCosts: { admissionFee: 60, monthly: { individual: 0 } },
 		notes: ["Ohne Monatsbeitrag; Aufnahmegebühr separat ausgewiesen."],
 		rates: {
-			S: { time: shortyTime(4, 1), kilometers: flatKilometers(0.55) },
-			A: { time: flatHourlyTime(3, 40), kilometers: flatKilometers(0.5) },
+			S: {
+				time: shortyTime(0.5, 0.7, 2.4, 31, 170),
+				kilometers: kilometerTiers(0.37, 0.35, 0.32),
+			},
+			A: {
+				time: flatHourlyTime(3.5, 47, 235),
+				kilometers: flatKilometers(0.58),
+			},
 			B: {
-				time: flatHourlyTime(4, 50),
-				kilometers: flatKilometers(0.55),
+				time: flatHourlyTime(4.6, 58, 290),
+				kilometers: flatKilometers(0.6),
 			},
-			C: { time: flatHourlyTime(5, 60), kilometers: flatKilometers(0.6) },
+			C: {
+				time: flatHourlyTime(5.8, 69, 345),
+				kilometers: flatKilometers(0.63),
+			},
 			D: {
-				time: flatHourlyTime(6, 75),
-				kilometers: flatKilometers(0.65),
+				time: flatHourlyTime(7.3, 87, 435),
+				kilometers: flatKilometers(0.67),
 			},
-			F: { time: flatHourlyTime(7, 85), kilometers: flatKilometers(0.7) },
+			F: {
+				time: flatHourlyTime(8.2, 98, 490),
+				kilometers: flatKilometers(0.71),
+			},
 		},
 	},
 ];
@@ -158,26 +189,38 @@ function durationTieredTime(
 	};
 }
 
-function flatHourlyTime(hourly: number, daily: number) {
+function flatHourlyTime(hourly: number, daily: number, weekly: number) {
 	return {
 		hourly: [{ fromHour: 0, rate: hourly, label: "0-24 Uhr" }],
 		daily,
+		weekly,
 	};
 }
 
-function shortyTime(hourly: number, bookingFee: number) {
+function shortyTime(
+	tenMinutes: number,
+	nightHourly: number,
+	dayHourly: number,
+	daily: number,
+	weekly: number,
+) {
 	return {
-		hourly: [{ fromHour: 0, rate: hourly, label: "pro Stunde" }],
-		bookingFee,
+		tenMinutes,
+		hourly: [
+			{ fromHour: 0, toHour: 7, rate: nightHourly, label: "0-7 Uhr" },
+			{ fromHour: 7, rate: dayHourly, label: "7-24 Uhr" },
+		],
+		daily,
+		weekly,
 	};
 }
 
 function shortyOnlyRates(
 	time: ReturnType<typeof shortyTime>,
-	kilometerRate: number,
+	kilometers: TieredKilometerRate[],
 ) {
 	return {
-		S: { time, kilometers: flatKilometers(kilometerRate) },
+		S: { time, kilometers },
 		A: unavailableRates(),
 		B: unavailableRates(),
 		C: unavailableRates(),
@@ -190,14 +233,18 @@ function unavailableRates() {
 	return { time: { hourly: [] }, kilometers: [] };
 }
 
-function kilometerTiers(first: number, second: number, third: number) {
+function kilometerTiers(
+	first: number,
+	second: number,
+	third: number,
+): TieredKilometerRate[] {
 	return [
 		{ fromKm: 0, upToKm: 100, rate: first, label: "bis 100 km" },
-		{ fromKm: 100, upToKm: 700, rate: second, label: "ab 101. km" },
+		{ fromKm: 100, upToKm: 300, rate: second, label: "ab 101. km" },
 		{
-			fromKm: 700,
+			fromKm: 300,
 			rate: third,
-			label: "ab 701. km",
+			label: "ab 301. km",
 			requiresStuttgartVehicle: true,
 		},
 	];

@@ -6,7 +6,12 @@ export type UsageContext = "stuttgart" | "crossUse";
 
 export type CustomerType = "individual" | "household";
 
-export type TimePriceKind = "hourly" | "daily" | "weekly" | "combined";
+export type TimePriceKind =
+	| "tenMinutes"
+	| "hourly"
+	| "daily"
+	| "weekly"
+	| "combined";
 
 export type ValidationSeverity = "error" | "warning" | "info";
 
@@ -38,6 +43,7 @@ export interface HourlyTimeRate {
 }
 
 export interface TimeRates {
+	tenMinutes?: number;
 	hourly: HourlyTimeRate[];
 	daily?: number;
 	weekly?: number;
