@@ -24,6 +24,8 @@ Die Tarifdaten sind in `src/lib/tariffs/data.ts` gepflegt. Quelle ist die offizi
 
 Verwendeter Stand laut Tarifordnung: gültig ab 01.01.2027.
 
+Eine detaillierte Gegenüberstellung der Preisänderungen (2026 → 2027) sowie der Tarif-Relationen findet sich in [docs/tarifvergleich-2027.md](docs/tarifvergleich-2027.md).
+
 Hinweise:
 
 - Business ist nicht enthalten, weil die App auf Privatkundentarife fokussiert ist.
